@@ -344,6 +344,58 @@ class NoteSlips(unittest.TestCase):
             self.assertEqual(len(PdfReader(str(out)).pages), 3)                      # label 6001, its slip, label 6002
 
 
+class Channels(unittest.TestCase):
+    """The source of an order (Etsy / eBay / web) is read from the sync's orders.db; off by default."""
+
+    def setUp(self):
+        s.load_settings()
+        self.d = tempfile.TemporaryDirectory()
+        self.db = Path(self.d.name) / "orders.db"
+        import sqlite3
+        c = sqlite3.connect(self.db)
+        c.execute("create table synced_orders (etsy_receipt_id text primary key)")
+        c.execute("create table channel_orders (order_name text, channel text, channel_tags text)")
+        c.execute("insert into synced_orders values ('4251133491')")
+        c.executemany("insert into channel_orders values (?,?,?)", [
+            ("#2158", "ebay", "beemine, eBay, eBay-GB"), ("#2159", "shopify_draft_order", "beemine, eBay, eBay-GB"),
+            ("#2163", "web", ""), ("#2170", "shopify_draft_order", "")])
+        c.commit()
+        c.close()
+
+    def tearDown(self):
+        self.d.cleanup()
+        s.load_settings()
+
+    def test_off_by_default(self):
+        self.assertFalse(s.load_settings()["channel_mark"])
+        os_ = [{"order": "2158"}]
+        s.add_channels(os_)
+        self.assertIsNone(os_[0]["channel"])
+
+    def test_sources(self):
+        import sqlite3
+        c = sqlite3.connect(self.db)
+        got = {n: s.channel_of(c, n) for n in ("4251133491", "4259999999", "2158", "#2158", "2159", "2163", "2170", "9999", "abc")}
+        c.close()
+        self.assertEqual(got, {"4251133491": "etsy", "4259999999": None, "2158": "ebay", "#2158": "ebay",
+                               "2159": "ebay", "2163": "web", "2170": None, "9999": None, "abc": None})   # a draft copy of an eBay order is eBay
+
+    def test_add_channels_and_codes(self):
+        s.S.update({"channel_mark": True, "channel_db": str(self.db)})
+        os_ = [{"order": "4251133491"}, {"order": "2158"}, {"order": "2163"}, {"order": "1"}]
+        s.add_channels(os_)
+        self.assertEqual([o["channel"] for o in os_], ["etsy", "ebay", "web", None])
+        self.assertEqual(s.S["channel_codes"], {"etsy": "et", "ebay": "eb", "web": "sh"})
+
+    def test_missing_database_is_reported_not_fatal(self):
+        s.S.update({"channel_mark": True, "channel_db": str(Path(self.d.name) / "nope.db")})
+        os_ = [{"order": "2158"}]
+        s.add_channels(os_)
+        self.assertIsNone(os_[0]["channel"])
+        self.assertTrue(any("was not found" in e for e in s.FILE_ERRORS))
+        s.FILE_ERRORS[:] = [e for e in s.FILE_ERRORS if "was not found" not in e]
+
+
 class LabelCovers(unittest.TestCase):
     """Options to cover "MARKETPLACE SELLER" and "Shopify" on the label, write a replacement, and add the logo."""
 

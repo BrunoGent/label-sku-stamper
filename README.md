@@ -126,6 +126,9 @@ All the options live in **`settings.json`**: open it in Notepad, change a value,
 | `logo_x`, `logo_y` | 100, 347 | The logo's **top-left corner**, in points from the left and the top of the label (288 x 432). 100 / 347 is the empty space in the middle of the bottom box |
 | `logo_height` | 46 | Logo height in points (the width follows). Too big and it runs into the text beside it |
 | `sku_to_top` | false | The SKUs start at the **top left of the bottom box**, where "MARKETPLACE SELLER" is printed (that wording is covered), instead of at `x` / `y`. The text stays clear of the logo and of Royal Mail's small print along the bottom |
+| `channel_mark` | false | Stamp where the order came from after the SKU and the repeat `*`, e.g. `12 TL * et`. Read from the sync's `orders.db` (read-only), so the sync must have run first. An order not found there gets nothing |
+| `channel_db` | `../etsy-shopify-sync/orders.db` | Where that database is (relative to the stamper folder, or a full path) |
+| `channel_codes` | `{"etsy": "et", "ebay": "eb", "web": "sh"}` | The letters stamped for each source. Etsy is found by its 10-digit receipt id; eBay and web orders by their Shopify number (`#2158`). The eBay / Etsy tag on the Shopify order wins, so a hand-made copy of an eBay order still counts as eBay |
 | `picklist_group_titles` | true | Show each group's name (from `sort_groups.json`) as a bold title with a line under it |
 | `picklist_page_per_group` | false | `true` = start every group on a new page |
 | `picklist_priority_flag` | true | Pick list: a red `P<n>` beside a SKU when `n` of its orders are priority postage, and a red **PRIORITY orders** count under Total orders. `false` = off |

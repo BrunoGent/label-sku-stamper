@@ -56,6 +56,8 @@ DEFAULTS = {
     "note_mark": True, "note_text": "NOTE", "keep_note_slips": True, "keep_no_sku_slips": True,
     "cover_marketplace_seller": False, "cover_shopify": False, "shopify_replacement": "beeminedorset.com",
     "logo": False, "logo_style": "thermal", "logo_height": 46, "logo_x": 100, "logo_y": 347, "sku_to_top": False,
+    "channel_mark": False, "channel_db": "../etsy-shopify-sync/orders.db",
+    "channel_codes": {"etsy": "et", "ebay": "eb", "web": "sh"},
     "layout_alarm_percent": 25, "open_after": True, "move_originals": True, "strip_typed_text": False,
     "out_dir": "Labels", "done_dir": "done", "downloads": None, "pattern": "shipping*.pdf", "watch_seconds": 2,
 }
@@ -143,6 +145,12 @@ def load_settings():
         except (TypeError, ValueError):
             FILE_ERRORS.append(f'settings.json: "{key}" must be a number (points, at least {floor}) - the built-in value {DEFAULTS[key]} was used')
             S[key] = DEFAULTS[key]
+    codes = dict(DEFAULTS["channel_codes"])
+    if isinstance(S["channel_codes"], dict):
+        codes.update({str(k).lower(): str(v) for k, v in S["channel_codes"].items() if str(k).lower() in codes})
+    else:
+        FILE_ERRORS.append('settings.json: "channel_codes" must look like {"etsy": "et", "ebay": "eb", "web": "sh"} - the built-in codes were used')
+    S["channel_codes"] = codes
     if S["logo"] and not logo_path().exists():
         FILE_ERRORS.append(f"settings.json: logo is on but {logo_path().name} is missing from the assets folder (run py make_logo.py) - no logo drawn")
     return S
@@ -334,6 +342,51 @@ def repeat_mark(n):
         return ""
     big = S["repeat_double_star_from"]
     return "**" if (big and n >= big) else "*"
+
+
+def channel_of(conn, order_no):
+    """Where an order came from, read from the sync's orders.db: 'etsy', 'ebay', 'web' or None (not found / not sure).
+    Etsy slips carry the 10-digit receipt id (synced_orders); eBay and web orders are Shopify orders, '#2158'
+    (channel_orders). The eBay / Etsy tags win over the channel column, because an order copied by hand from an
+    eBay order is a Shopify draft order that still carries the eBay tag."""
+    n = str(order_no).strip().lstrip("#")
+    if not n.isdigit():
+        return None
+    if len(n) >= 9:
+        return "etsy" if conn.execute("select 1 from synced_orders where etsy_receipt_id=?", (n,)).fetchone() else None
+    r = conn.execute("select channel, channel_tags from channel_orders where order_name=?", ("#" + n,)).fetchone()
+    if not r:
+        return None
+    tags = (r[1] or "").lower()
+    if "ebay" in tags:
+        return "ebay"
+    if "etsy" in tags:
+        return "etsy"
+    return {"ebay": "ebay", "etsy": "etsy", "web": "web"}.get((r[0] or "").lower())
+
+
+def add_channels(orders):
+    """Set o['channel'] for every order (None when unknown). Needs channel_mark on and the sync's database; never fatal."""
+    for o in orders:
+        o["channel"] = None
+    if not S["channel_mark"]:
+        return
+    import sqlite3
+    db = resolve_dir(S["channel_db"])
+    if not db.exists():
+        FILE_ERRORS.append(f"settings.json: channel_mark is on but the database {db} was not found - no source codes stamped")
+        return
+    try:
+        conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+        try:
+            for o in orders:
+                o["channel"] = channel_of(conn, o["order"])
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        FILE_ERRORS.append(f"settings.json: channel_mark is on but the database could not be read ({e}) - no source codes stamped")
+        for o in orders:
+            o["channel"] = None
 
 
 def body_lines(page):
@@ -853,6 +906,7 @@ def process(src, a, cfg):
     groups = load_groups()
     if a.sort:
         orders.sort(key=lambda o: sort_key(o, groups))
+    add_channels(orders)
     reader = PdfReader(str(src))
     writer = PdfWriter()
     problems, titled, overflow, busiest = [], [], [], (0, 0)
@@ -874,8 +928,9 @@ def process(src, a, cfg):
                 print(f"  {DIM}--- {gn} ---{OFF}")
                 last_group = gn
         star = repeat_mark(o["repeat"])
-        if star and text:
-            text[0] += " " + star                          # same habit as writing * by hand
+        code = S["channel_codes"].get(o.get("channel") or "", "") if S["channel_mark"] else ""
+        if (star or code) and text:
+            text[0] += "".join(" " + m for m in (star, code) if m)   # same place as the repeat * written by hand: "12 TL * et"
         gift = bool(o.get("gift")) and bool(S["gift_mark"])
         note = bool(o.get("note")) and bool(S["note_mark"])
         keep_slip = ((bool(o.get("note")) and bool(S["keep_note_slips"])) or ((bad or guessed) and bool(S["keep_no_sku_slips"]))) \
@@ -923,6 +978,12 @@ def process(src, a, cfg):
     print(f"\n  {BOLD}Summary{OFF}: {total} labels, {sum(r[1] for r in rows)} items, {len(rows)} different SKUs")
     if repeats:
         print(f"  {repeats} repeat customer{'s' if repeats != 1 else ''} (marked with * on the label)")
+    if S["channel_mark"]:
+        counts = {}
+        for o in orders:
+            counts[o.get("channel")] = counts.get(o.get("channel"), 0) + 1
+        known = ", ".join(f"{counts[c]} {S['channel_codes'][c]}" for c in ("etsy", "ebay", "web") if counts.get(c))
+        print(f"  Sources: {known or 'none found'}" + (f"  {YELLOW}({counts[None]} not found in the sync database: no code stamped){OFF}" if counts.get(None) else ""))
     n_priority = sum(1 for o in orders if o.get("priority"))
     if n_priority:
         kinds = ", ".join(sorted({o["priority"] for o in orders if o.get("priority")}))

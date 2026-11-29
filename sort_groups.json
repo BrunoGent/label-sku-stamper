@@ -12,7 +12,7 @@
     {"name": "Dipped 1.5cm",    "match": ["* dip 1.5"]},
     {"name": "Tealights",       "match": ["* TL"]},
     {"name": "refills",         "match": ["* refill"]},
-    {"name": "Pillars",         "match": ["60mm", "40mm"]},
+    {"name": "Pillars",         "match": ["60mm", "40mm", "PillarSet"]},
     // Specific groups must stay ABOVE general ones: "* dip 2cm" above "* dip *".
     {"name": "Coloured dipped", "match": ["* dip *"]},
 
