@@ -545,36 +545,88 @@ def parse_pdf(src):
 
 # --------------------------------------------------------------------------- stamping
 
-def layout(lines, w, h, x, y, size, max_w=None, bottom=None):
-    """Choose (size, columns) so the text fits the space left under the stamp position.
-    max_w: width available (default: to the right edge); bottom: lowest point of the text from the top (default: 12 pt above the edge)."""
+WRAP_INDENT = 5.0   # points: the continuation of a wrapped line is pushed in, so it is not read as another item
+
+
+def wrap_text(text, width, size):
+    """Split one line at spaces so each piece fits `width` points at `size`. A single word wider than that stays whole.
+    The flag lines (NOTE, GIFT MESSAGE, ?? CHECK SLIP) are never split: they are shrunk instead."""
+    if text in (S["note_text"], S["gift_text"], CHECK_TEXT):
+        return [safe_text(text)]
+    words, rows, cur = safe_text(text).split(" "), [], ""
+    for i, wd in enumerate(words):
+        trial = wd if not cur else cur + " " + wd
+        limit = width if not rows else width - WRAP_INDENT
+        if cur and pdfmetrics.stringWidth(trial, font_name(), size) > limit:
+            rows.append(cur)
+            cur = wd
+        else:
+            cur = trial
+    rows.append(cur)
+    return rows
+
+
+def wrapped_rows(lines, width, size):
+    """-> list of (indent, text) for all lines wrapped to `width`; None when a word is wider than the space."""
+    out = []
+    for t in lines:
+        for k, row in enumerate(wrap_text(t, width, size)):
+            ind = WRAP_INDENT if k else 0.0
+            if pdfmetrics.stringWidth(row, font_name(), size) > width - ind:
+                return None
+            out.append((ind, row))
+    return out
+
+
+def plan_layout(lines, w, h, x, y, size, max_w=None, bottom=None):
+    """-> (font size, columns, wrap, fitted_ok). max_w: width available (default: to the right edge); bottom: lowest point of
+    the text from the top (default: 12 pt above the edge). Tries: one column shrunk to 8 pt, then one column with long
+    lines wrapped (down to 6 pt), then two columns."""
     avail_w = max_w if max_w else w - x - 10
     avail_h = max(24.0, (bottom if bottom else h - 12) - y)
-    for cols in (1, 2):
+    for cols, wrap, floor in ((1, False, 8), (1, True, 6), (2, False, 6)):
         per_col = -(-len(lines) // cols)
         col_w = avail_w / cols
         s = size
-        while s >= 6:
-            fits_h = per_col * (s + 1.5) <= avail_h
-            fits_w = max(pdfmetrics.stringWidth(safe_text(t), font_name(), s) for t in lines) <= col_w - 4
-            if fits_h and fits_w:
-                return s, cols, True
+        while s >= floor:
+            if wrap:
+                rows = wrapped_rows(lines, col_w - 4, s)
+                fits = rows is not None and len(rows) * (s + 1.5) <= avail_h
+            else:
+                fits = (per_col * (s + 1.5) <= avail_h
+                        and max(pdfmetrics.stringWidth(safe_text(t), font_name(), s) for t in lines) <= col_w - 4)
+            if fits:
+                return s, cols, wrap, True
             s -= 0.5
-    return 6, 2, False
+    return 6, 2, False, False
+
+
+def layout(lines, w, h, x, y, size, max_w=None, bottom=None):
+    """-> (font size, columns, fitted_ok): the space left under the stamp position decides."""
+    s, cols, _, ok = plan_layout(lines, w, h, x, y, size, max_w, bottom)
+    return s, cols, ok
 
 
 def overlay(w, h, lines, x, y, size, max_w=None, bottom=None):
     """-> (pdf page, fitted_ok)."""
-    s, cols, ok = layout(lines, w, h, x, y, size, max_w, bottom)
+    s, cols, wrap, ok = plan_layout(lines, w, h, x, y, size, max_w, bottom)
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(w, h))
-    per_col = -(-len(lines) // cols)
     col_w = (max_w if max_w else w - x - 10) / cols
-    for n, t in enumerate(lines):
-        col, row = divmod(n, per_col)
-        c.setFillColorRGB(*((0.85, 0, 0) if CHECK_TEXT in t else tuple(S["colour"])))
+    placed = []                                            # (column, row, indent, text, the line it came from)
+    if wrap:
+        for t in lines:
+            for k, row in enumerate(wrap_text(t, col_w - 4, s)):
+                placed.append((0, len(placed), WRAP_INDENT if k else 0.0, row, t))
+    else:
+        per_col = -(-len(lines) // cols)
+        for n, t in enumerate(lines):
+            col, row = divmod(n, per_col)
+            placed.append((col, row, 0.0, t, t))
+    for col, row, ind, t, srcline in placed:
+        c.setFillColorRGB(*((0.85, 0, 0) if CHECK_TEXT in srcline else tuple(S["colour"])))
         c.setFont(font_name(), s)
-        c.drawString(x + col * col_w, h - y - row * (s + 1.5), safe_text(t))
+        c.drawString(x + col * col_w + ind, h - y - row * (s + 1.5), safe_text(t))
     c.save()
     buf.seek(0)
     return PdfReader(buf).pages[0], ok

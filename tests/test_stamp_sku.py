@@ -344,6 +344,25 @@ class NoteSlips(unittest.TestCase):
             self.assertEqual(len(PdfReader(str(out)).pages), 3)                      # label 6001, its slip, label 6002
 
 
+class LongLinesBesideLogo(unittest.TestCase):
+    """A long title line (an item with no SKU) in the narrow space left of the logo wraps instead of overlapping the next item."""
+
+    def test_wraps_not_overlaps(self):
+        s.load_settings()
+        lines = ["Beach sensation beeswax..", "4 TL"]
+        size, cols, wrap, ok = s.plan_layout(lines, 288, 432, 21, 350, 11, 75, 408)
+        self.assertTrue(ok)
+        self.assertEqual((cols, wrap), (1, True))                       # one column, the title wrapped
+        self.assertGreaterEqual(size, 8)
+        self.assertEqual(s.wrap_text("GIFT MESSAGE", 20, 11), ["GIFT MESSAGE"] if s.S["gift_text"] == "GIFT MESSAGE" else s.wrap_text("GIFT MESSAGE", 20, 11))
+        self.assertEqual(s.wrap_text(s.S["gift_text"], 20, 11), [s.S["gift_text"]])   # flag lines are never split
+
+    def test_short_lines_unchanged(self):
+        s.load_settings()
+        size, cols, wrap, ok = s.plan_layout(["12 TL"], 288, 432, 40, 378, 11)
+        self.assertEqual((size, cols, wrap, ok), (11, 1, False, True))
+
+
 class Channels(unittest.TestCase):
     """The source of an order (Etsy / eBay / web) is read from the sync's orders.db; off by default."""
 
