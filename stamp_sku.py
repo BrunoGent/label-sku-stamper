@@ -48,7 +48,7 @@ SLIP_COLUMN_EDGE = 260.0   # right edge (points) of the item text on Shopify's 4
 DEFAULTS = {
     "x": 40.0, "y": 378.0, "size": 11.0, "colour": [0, 0, 0.85],
     "sort_labels": True,
-    "title_fallback": True, "title_length": 28,
+    "title_fallback": True, "title_length": 28, "see_slip_text": "{see slip}",
     "picklist": True, "picklist_size": "4x6", "picklist_columns": ["qty", "sku", "orders"], "picklist_group_titles": True, "picklist_page_per_group": False,
     "picklist_priority_flag": True, "priority_words": ["1st class", "first class", "special delivery"],
     "repeat_star": True, "repeat_double_star_from": 15,
@@ -966,6 +966,12 @@ def process(src, a, cfg):
     last_group = None
     for n, o in enumerate(orders):
         text = [fmt(q, s) for q, s, _, _ in o["items"]]
+        sx, sy, smax, sbottom = stamp_position(o.get("regions") or {}, a.x, a.y, a.size)
+        if S["see_slip_text"]:
+            room = (smax if smax else float(reader.pages[o["page"]].mediabox.width) - sx - 10) - 4
+            for i, (q, sk, _, g) in enumerate(o["items"]):
+                if g and pdfmetrics.stringWidth(safe_text(text[i]), font_name(), 8) > room:
+                    text[i] = S["see_slip_text"]       # a title too long for the space: send the packer to the slip
         bad = not text
         guessed = any(g for _, _, _, g in o["items"])
         if bad:
@@ -1007,7 +1013,6 @@ def process(src, a, cfg):
                 label.merge_page(deco)                      # white boxes / replacement text / logo first, the SKU stamp on top
             else:
                 not_decorated += 1
-        sx, sy, smax, sbottom = stamp_position(o.get("regions") or {}, a.x, a.y, a.size)
         ov, ok = overlay(w, h, text, sx, sy, a.size, smax, sbottom)
         label.merge_page(ov)
         if keep_slip:

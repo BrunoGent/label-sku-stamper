@@ -363,6 +363,24 @@ class LongLinesBesideLogo(unittest.TestCase):
         self.assertEqual((size, cols, wrap, ok), (11, 1, False, True))
 
 
+class SeeSlip(unittest.TestCase):
+    """A no-SKU title too long for the space on the label is replaced by {see slip}."""
+
+    def test_end_to_end(self):
+        import subprocess
+        from pypdf import PdfReader
+        with tempfile.TemporaryDirectory() as d:
+            src, out = Path(d) / "shipping_t.pdf", Path(d) / "out.pdf"
+            make_pdf(src, [("7001", [(1, [LONG]), (1, ["Tealight", "4 TL"])]), ("7002", [(1, ["Dipped", "6 dip 2cm"])])])
+            run = subprocess.run([sys.executable, str(Path(s.__file__)), str(src), "-o", str(out), "--no-open", "--no-picklist", "--no-sort"],
+                                 capture_output=True, text=True, cwd=d)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            pages = [p.extract_text() or "" for p in PdfReader(str(out)).pages]
+            self.assertIn("{see slip}", pages[0])
+            self.assertIn("4 TL", pages[0])
+            self.assertNotIn("{see slip}", pages[2])                                 # label 7002, after the kept slip of 7001
+
+
 class Channels(unittest.TestCase):
     """The source of an order (Etsy / eBay / web) is read from the sync's orders.db; off by default."""
 

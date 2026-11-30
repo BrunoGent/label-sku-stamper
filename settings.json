@@ -15,6 +15,7 @@
   // ---- Items with no SKU on the slip
   "title_fallback": true,       // true = stamp part of the title; false = stamp ?? CHECK SLIP instead
   "title_length": 28,           // how many characters of the title to stamp (a [bracketed option] is used in full)
+  "see_slip_text": "{see slip}",     // an item with no SKU whose title is too long for the space on the label gets this text instead (the packing slip is kept behind the label). "" = wrap the title over several lines instead
 
   // ---- Pick list (the last page of the labels PDF)
   "picklist": true,                   // false = no pick list page

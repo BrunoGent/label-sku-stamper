@@ -107,6 +107,7 @@ All the options live in **`settings.json`**: open it in Notepad, change a value,
 | `sort_labels` | true | `false` = keep Shopify's order and ignore `sort_groups.json` |
 | `title_fallback` | true | Item has no SKU: `true` stamps part of the title, `false` stamps `?? CHECK SLIP` |
 | `title_length` | 28 | Characters of the title to stamp (a `[bracketed option]` is used in full) |
+| `see_slip_text` | `{see slip}` | An item with no SKU whose title is too long for the space on the label (for example beside the logo) is stamped as this text, so the packer reads the kept packing slip. `""` = wrap the title over several lines instead |
 | `picklist` | true | `false` = no pick list page |
 | `picklist_size` | `4x6` | `4x6` (label printer) or `a4` |
 | `picklist_columns` | `["qty", "sku", "orders"]` | Pick list columns **left to right**; leave a name out to hide that column. Names: `"qty"`, `"sku"`, `"orders"` (SKU always shows). `["sku", "qty"]` puts the SKU first and hides Orders |
