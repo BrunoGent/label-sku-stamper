@@ -8,6 +8,10 @@
   // Priority postage (a Tracked 24 label, or 1st class) prints FIRST, ahead of all the groups, each in group order.
   // false = off: priority orders then sit in their normal group.
   "priority_first": true,
+
+  // Orders with no SKU (the label says the title or {see slip}; their packing slip is kept behind the label) print LAST,
+  // after every group. true = print them FIRST instead, so they are seen before anything is posted.
+  "check_first": false,
   "groups": [
     // Specific groups go ABOVE general ones: "* dip 2cm" above "* dip *".
     {"name": "Dipped 2cm",      "match": ["* dip 2cm"]},

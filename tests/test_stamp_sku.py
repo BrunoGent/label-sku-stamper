@@ -210,11 +210,35 @@ class PriorityPostage(unittest.TestCase):
             self.assertTrue(any("priority_first" in e for e in s.FILE_ERRORS))    # a typo is reported, not silently ignored
             self.assertTrue(s.GROUP_OPTS["priority_first"])
 
-    def test_problem_orders_still_come_before_priority(self):
+    def test_orders_to_check_go_last_unless_check_first(self):
         bad = {"page": 0, "order": "9", "items": [], "slip": True, "repeat": None, "gift": False, "priority": ""}
-        orders = [self.order("2", "12 TL", "Tracked 24"), bad]
-        orders.sort(key=lambda o: s.sort_key(o, self.groups))
-        self.assertEqual(orders[0]["order"], "9")
+        guessed = {"page": 0, "order": "8", "items": [(1, "Beach sensation", "", True)], "slip": True, "repeat": None, "gift": False, "priority": ""}
+        orders = [bad, guessed, self.order("2", "12 TL", "Tracked 24"), self.order("1", "4 dip 2cm")]
+        old = dict(s.GROUP_OPTS)
+        try:
+            s.GROUP_OPTS["check_first"] = False
+            orders.sort(key=lambda o: s.sort_key(o, self.groups))
+            self.assertEqual([o["order"] for o in orders], ["2", "1", "8", "9"])     # priority, groups, then the orders with no SKU
+            s.GROUP_OPTS["check_first"] = True
+            orders.sort(key=lambda o: s.sort_key(o, self.groups))
+            self.assertEqual({o["order"] for o in orders[:2]}, {"8", "9"})            # the old behaviour: no-SKU orders first
+            self.assertEqual([o["order"] for o in orders[2:]], ["2", "1"])
+        finally:
+            s.GROUP_OPTS.clear(); s.GROUP_OPTS.update(old)
+
+    def test_check_first_option_read_from_sort_groups(self):
+        with tempfile.TemporaryDirectory() as d:
+            s.HERE = Path(d)
+            (Path(d) / "sort_groups.json").write_text('{"groups": []}')
+            s.load_groups()
+            self.assertFalse(s.GROUP_OPTS["check_first"])                              # last by default
+            (Path(d) / "sort_groups.json").write_text('{"check_first": true, "groups": []}')
+            s.load_groups()
+            self.assertTrue(s.GROUP_OPTS["check_first"])
+            (Path(d) / "sort_groups.json").write_text('{"check_first": "yes", "groups": []}')
+            s.load_groups()
+            self.assertTrue(any("check_first" in e for e in s.FILE_ERRORS))
+            self.assertFalse(s.GROUP_OPTS["check_first"])
 
     def test_picklist_counts_priority_orders_per_sku(self):
         orders = [self.order("1", "4 dip 2cm", "Tracked 24"), self.order("2", "4 dip 2cm"), self.order("3", "12 TL")]

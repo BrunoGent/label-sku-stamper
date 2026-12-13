@@ -62,7 +62,7 @@ DEFAULTS = {
     "out_dir": "Labels", "done_dir": "done", "downloads": None, "pattern": "shipping*.pdf", "watch_seconds": 2,
 }
 FILE_ERRORS = []     # problems found while reading settings.json / sort_groups.json (shown again in the summary)
-GROUP_OPTS = {"priority_first": True}   # options from the top of sort_groups.json; set by load_groups()
+GROUP_OPTS = {"priority_first": True, "check_first": False}   # options from the top of sort_groups.json; set by load_groups()
 S = dict(DEFAULTS)     # the live settings (settings.json merged over DEFAULTS); set by load_settings()
 
 
@@ -646,6 +646,7 @@ def load_groups():
     f = HERE / "sort_groups.json"
     FILE_ERRORS[:] = [e for e in FILE_ERRORS if not e.startswith("sort_groups.json")]
     GROUP_OPTS["priority_first"] = True
+    GROUP_OPTS["check_first"] = False
     if not f.exists():
         return []
     try:
@@ -660,6 +661,11 @@ def load_groups():
         GROUP_OPTS["priority_first"] = pf
     else:
         FILE_ERRORS.append('sort_groups.json: "priority_first" must be true or false (without quotes) - left on')
+    cf = data.get("check_first", False)
+    if isinstance(cf, bool):
+        GROUP_OPTS["check_first"] = cf
+    else:
+        FILE_ERRORS.append('sort_groups.json: "check_first" must be true or false (without quotes) - left off')
     groups = []
     for g in data.get("groups", []):
         raw = [str(m).strip().lower() for m in g.get("match", [])]
@@ -697,11 +703,12 @@ def goes_first(o):
 
 
 def sort_key(o, groups):
-    """Orders to check first, then priority postage (if switched on), then by group (order of sort_groups.json),
-    then single-item orders by pattern order and SKU, then multi-item orders."""
+    """Priority postage (if switched on), then by group (order of sort_groups.json), then single-item orders by
+    pattern order and SKU, then multi-item orders. Orders to check (no SKU: their slip is kept behind the label)
+    go LAST, or FIRST when "check_first" is on in sort_groups.json."""
     items = [(group_of(s, groups)[1], natural(s)) for _, s, _, _ in o["items"]]
     bad = (not o["items"]) or any(g for _, _, _, g in o["items"])
-    return (0 if bad else 1, 0 if goes_first(o) else 1, order_group(o, groups), 0 if len(items) <= 1 else 1, items, natural(o["order"]))
+    return ((0 if bad else 1) if GROUP_OPTS["check_first"] else (1 if bad else 0), 0 if goes_first(o) else 1, order_group(o, groups), 0 if len(items) <= 1 else 1, items, natural(o["order"]))
 
 
 # --------------------------------------------------------------------------- pick list
@@ -979,8 +986,9 @@ def process(src, a, cfg):
         elif guessed:
             titled.append(o["order"])
         mark = f"{RED}!!{OFF}" if bad else (f"{YELLOW}~~{OFF}" if guessed else f"{GREEN}ok{OFF}")
-        if a.sort and not bad:
-            gn = ("PRIORITY POSTAGE (Tracked 24 / 1st class), then by group" if goes_first(o)
+        if a.sort and (not bad or groups):
+            gn = ("ORDERS TO CHECK (no SKU: the packing slip follows the label)" if (bad or guessed)
+                  else "PRIORITY POSTAGE (Tracked 24 / 1st class), then by group" if goes_first(o)
                   else (group_name(order_group(o, groups), groups) if groups else None))
             if gn and gn != last_group:
                 print(f"  {DIM}--- {gn} ---{OFF}")

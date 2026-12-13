@@ -6,6 +6,10 @@
   // The pick list flags priority orders either way (settings.json: picklist_priority_flag).
   "priority_first": true,
 
+  // Orders with no SKU (the label says the title or {see slip}; their packing slip is kept behind the label) print LAST,
+  // after every group. true = print them FIRST instead, so they are seen before anything is posted.
+  "check_first": false,
+
   "groups": [
     // Each group below is one batch of labels, printed from top to bottom.
     {"name": "Dipped 2cm",      "match": ["* dip 2cm"]},
