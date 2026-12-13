@@ -313,6 +313,28 @@ class GiftMessages(unittest.TestCase):
             self.assertIn("3001", run.stdout)
 
 
+class SkuAtTheEdge(unittest.TestCase):
+    """A title line that happens to end close to the right edge must not swallow a real SKU line as a 'wrapped title'
+    (order 4279195337: title ended at x 257, SKU '1kg BW')."""
+
+    def lines(self):
+        mk = lambda text, top, x1, fw: {"text": text, "top": top, "bottom": top + 6, "x0": 79.6, "x1": x1, "size": 6.2, "first_w": fw}
+        return [mk("Dorset Virgin Beeswax, Natural Honey Scent, Cosmetic Grade", 154.8, 257.1, 9.0), mk("1kg BW", 164.1, 101.7, 9.0)]
+
+    def test_known_sku_is_kept_apart_from_the_title(self):
+        s.load_settings()
+        old = list(s.KNOWN_SKU_PATS)
+        try:
+            s.KNOWN_SKU_PATS[:] = [s.glob_to_regex("*bw*")]
+            got = s.parse_items(self.lines(), [(159.0, 2)], 260.0)
+            self.assertEqual([(q, sku, g) for q, sku, _, g in got], [(2, "1kg BW", False)])
+            s.KNOWN_SKU_PATS[:] = []                                     # unknown SKU: the old rule (looks like a wrapped title) applies
+            got = s.parse_items(self.lines(), [(159.0, 2)], 260.0)
+            self.assertTrue(got[0][3])
+        finally:
+            s.KNOWN_SKU_PATS[:] = old
+
+
 class NoteSlips(unittest.TestCase):
     """An order whose slip has a NOTES section keeps its slip behind its label and gets NOTE on the label."""
 

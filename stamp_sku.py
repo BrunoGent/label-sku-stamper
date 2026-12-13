@@ -62,6 +62,7 @@ DEFAULTS = {
     "out_dir": "Labels", "done_dir": "done", "downloads": None, "pattern": "shipping*.pdf", "watch_seconds": 2,
 }
 FILE_ERRORS = []     # problems found while reading settings.json / sort_groups.json (shown again in the summary)
+KNOWN_SKU_PATS = []     # every pattern of the named sort groups (not the catch-all): a last slip line matching one is a SKU, whatever its position
 GROUP_OPTS = {"priority_first": True, "check_first": False}   # options from the top of sort_groups.json; set by load_groups()
 S = dict(DEFAULTS)     # the live settings (settings.json merged over DEFAULTS); set by load_settings()
 
@@ -452,7 +453,8 @@ def parse_items(lines, qty_marks, colmax):
         if len(b) >= 2:
             prev, last = b[-2], b[-1]
             wrapped = prev["x1"] + last["first_w"] + 1.5 > colmax + 0.5   # next word wouldn't fit -> title continues
-            if not wrapped:
+            # ...unless the last line is a SKU we know (a title that happens to end close to the edge is not a wrap)
+            if not wrapped or any(pt.match(last["text"].strip().lower()) for pt in KNOWN_SKU_PATS):
                 sku = last["text"]
         shown = title_guess(title, S["title_length"]) if S["title_fallback"] else CHECK_TEXT
         out.append((qty, sku or shown, title, sku is None))   # last item: True = no SKU on the slip
@@ -647,6 +649,7 @@ def load_groups():
     FILE_ERRORS[:] = [e for e in FILE_ERRORS if not e.startswith("sort_groups.json")]
     GROUP_OPTS["priority_first"] = True
     GROUP_OPTS["check_first"] = False
+    KNOWN_SKU_PATS.clear()
     if not f.exists():
         return []
     try:
@@ -671,6 +674,7 @@ def load_groups():
         raw = [str(m).strip().lower() for m in g.get("match", [])]
         pats = [glob_to_regex(m) for m in raw if m != "*"]
         groups.append({"name": g.get("name", "?"), "pats": pats, "warn": bool(g.get("warn")), "catch": "*" in raw})
+        KNOWN_SKU_PATS.extend(pats)
     return groups
 
 
@@ -957,12 +961,12 @@ def process(src, a, cfg):
     if re.search(r"_sku(_\d+)?$", src.stem):
         print(f"  {YELLOW}skipped: looks like an already-stamped file (name ends in _sku){OFF}")
         return None
+    groups = load_groups()                       # first: its patterns also tell parse_pdf which slip lines are SKUs
     orders, notes = parse_pdf(src)
     if not any(o["slip"] for o in orders):
         print(f"  {RED}no packing slips found - is this a Shopify labels+slips PDF? (already processed?){OFF}")
         return None
 
-    groups = load_groups()
     if a.sort:
         orders.sort(key=lambda o: sort_key(o, groups))
     add_channels(orders)
