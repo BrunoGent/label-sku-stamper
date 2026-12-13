@@ -25,6 +25,7 @@
     {"name": "Votive scented", "match": ["* V_"]},
     {"name": "Beehive", "match": ["* Beehive"]},
     {"name": "Advent set", "match": ["Advent set", "Advent"]},
+    {"name": "Misc items", "match": ["ChristmasTreesX4", "Origami *"]},
 
     // Everything not listed anywhere lands in the next group (and is reported in the window).
     {"name": "Other (not yet in a group)", "match": ["*"], "warn": true},
